@@ -47,21 +47,31 @@ export async function createCharge(input: NewChargeInput, vendorId: string): Pro
     expiresAt: now + CHARGE_TTL_SECONDS * 1000,
   };
   const concept = input.concept || 'Cobro DeUna';
-  let charge: Charge;
+  const store = await getStore();
+  await store.reserve(vendorId, base.id, now, base.expiresAt);
+  try {
+    const charge = await requestCharge(input, base, chargedAmount, concept);
+    await store.save(charge);
+    return charge;
+  } catch (error) {
+    await store.release(vendorId, base.id).catch((problem: unknown) => console.error('límite de cobros', problem));
+    throw error;
+  }
+}
+
+type ChargeBase = Omit<Charge, 'peyRef' | 'qrSvg' | 'phoneLast4' | 'paidAt'>;
+
+async function requestCharge(input: NewChargeInput, base: ChargeBase, chargedAmount: number, concept: string): Promise<Charge> {
   if (input.method === 'qr') {
     const qr = await createQr({ amount: chargedAmount, concept, expiration: CHARGE_TTL_SECONDS });
     const qrSvg = await QRCode.toString(qr.qrString, { type: 'svg', margin: 0, color: { dark: '#212529', light: '#ffffff' } });
-    charge = { ...base, peyRef: qr.id, qrSvg };
-  } else {
-    const push = await createPush({
-      amount: chargedAmount,
-      phoneNumber: input.phoneNumber!,
-      concept,
-      expiration: CHARGE_TTL_SECONDS,
-    });
-    charge = { ...base, peyRef: push.transactionId, phoneLast4: input.phoneNumber!.slice(-4) };
+    return { ...base, peyRef: qr.id, qrSvg };
   }
-  const store = await getStore();
-  await store.save(charge);
-  return charge;
+  const push = await createPush({
+    amount: chargedAmount,
+    phoneNumber: input.phoneNumber!,
+    concept,
+    expiration: CHARGE_TTL_SECONDS,
+  });
+  return { ...base, peyRef: push.transactionId, phoneLast4: input.phoneNumber!.slice(-4) };
 }

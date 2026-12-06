@@ -8,7 +8,9 @@
     "dev": "astro dev --port 4400",
     "build": "astro build",
     "preview": "astro preview --port 4400",
-    "check": "astro check"
+    "check": "astro check",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "test:integration": "firebase emulators:exec --only auth,firestore --config firebase.test.json --project demo-deuna \"node --test --test-concurrency=1 tests/server.integration.test.ts\""
   },
   "dependencies": {
     "@astrojs/svelte": "^9.1.5",
