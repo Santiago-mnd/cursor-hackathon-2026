@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { readSession } from './lib/session';
+import { readSession, sessionMode } from './lib/session';
 
 const PROTECTED_PAGES = ['/cobrar', '/cobros', '/cuenta'];
 
@@ -8,6 +8,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const isPage = PROTECTED_PAGES.some((path) => pathname === path || pathname.startsWith(`${path}/`));
   const isApi = pathname.startsWith('/api/charges');
   if (!isPage && !isApi && pathname !== '/' && pathname !== '/entrar') return next();
+
+  if ((isPage || isApi) && sessionMode === 'unavailable') {
+    if (isApi) return Response.json({ error: 'Servicio no disponible.' }, { status: 503 });
+    return new Response('Servicio no disponible.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  }
 
   const user = await readSession(context.cookies);
   if (user) context.locals.user = user;
