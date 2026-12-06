@@ -22,6 +22,8 @@ Cómo se trabaja en este repo.
 - Quién cobra (6-dic-2026, rama `fix/security-2026-12-06`, sin desplegar): solo las cuentas de Google cuyo correo verificado está en `ALLOWED_VENDOR_EMAILS`. Se revisa al abrir sesión y en cada petición, así que una cookie vigente de una cuenta que no está en la lista deja de servir. Si la variable falta o está vacía, nadie entra; la única excepción es `pnpm dev` con `PEY_MOCK=true`. La lógica vive en `src/lib/access.ts`.
 - Límite por vendedor en el servidor (`src/lib/limits.ts`): 30 cobros por hora y 5 en espera a la vez. Se cuenta en `vendorLimits/{uid}` dentro de una transacción, antes de llamar a pey; un intento que falla sigue contando para la hora, y un cobro pagado o vencido libera su lugar. Pasado el límite, `POST /api/charges` responde 429.
 - Sin `FIREBASE_SERVICE_ACCOUNT`, el modo local (usuario `local` y cobros en memoria) solo existe en `pnpm dev`. En un build de producción las páginas protegidas y `/api/charges` responden 503.
+- `src/middleware.ts` pone `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy` y `Permissions-Policy` en todas las respuestas del servidor. No lleva `Cross-Origin-Opener-Policy` porque rompería la ventana de Google del login.
+- `safeNext` (`src/lib/session.ts`) solo deja pasar rutas del mismo sitio: descarta diagonales invertidas, caracteres de control y todo lo que el navegador resolvería a otro dominio.
 
 ## Variables
 Ver `.env.example`. Los secretos van en `.env` (ignorado) y en las variables de entorno de Vercel.
