@@ -1,8 +1,12 @@
 import { FIREBASE_SERVICE_ACCOUNT } from 'astro:env/server';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import { sessionMode } from './access';
 import type { Charge } from './charge';
+import { ChargeLimitError, admitCharge, normalizeUsage, releaseCharge, type VendorUsage } from './limits';
 
 export interface ChargeStore {
+  reserve(vendorId: string, chargeId: string, now: number, expiresAt: number): Promise<void>;
+  release(vendorId: string, chargeId: string): Promise<void>;
   save(charge: Charge): Promise<void>;
   get(id: string): Promise<Charge | null>;
   findByPeyRef(peyRef: string): Promise<Charge | null>;
@@ -14,6 +18,29 @@ export interface ChargeStore {
 
 class FirestoreStore implements ChargeStore {
   constructor(private readonly db: Firestore) {}
+
+  private usage(vendorId: string) {
+    return this.db.collection('vendorLimits').doc(vendorId);
+  }
+
+  async reserve(vendorId: string, chargeId: string, now: number, expiresAt: number) {
+    const ref = this.usage(vendorId);
+    await this.db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(ref);
+      const admission = admitCharge(normalizeUsage(snap.data()), chargeId, now, expiresAt);
+      if (!admission.ok) throw new ChargeLimitError(admission.reason);
+      transaction.set(ref, admission.usage);
+    });
+  }
+
+  async release(vendorId: string, chargeId: string) {
+    const ref = this.usage(vendorId);
+    await this.db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(ref);
+      if (!snap.exists) return;
+      transaction.set(ref, releaseCharge(normalizeUsage(snap.data()), chargeId));
+    });
+  }
 
   async save(charge: Charge) {
     await this.db.collection('charges').doc(charge.id).set(charge);
@@ -35,6 +62,10 @@ class FirestoreStore implements ChargeStore {
       const snap = await transaction.get(ref);
       if (!snap.exists || snap.get('status') === 'paid') return;
       transaction.update(ref, { status: 'paid', paidAt });
+      const vendorId: unknown = snap.get('vendorId');
+      if (typeof vendorId === 'string' && vendorId !== '' && !vendorId.includes('/')) {
+        transaction.set(this.usage(vendorId), { open: { [id]: FieldValue.delete() } }, { merge: true });
+      }
     });
   }
 
@@ -62,6 +93,18 @@ class FirestoreStore implements ChargeStore {
 class MemoryStore implements ChargeStore {
   private charges = new Map<string, Charge>();
   private events = new Set<string>();
+  private usage = new Map<string, VendorUsage>();
+
+  async reserve(vendorId: string, chargeId: string, now: number, expiresAt: number) {
+    const admission = admitCharge(this.usage.get(vendorId) ?? { attempts: [], open: {} }, chargeId, now, expiresAt);
+    if (!admission.ok) throw new ChargeLimitError(admission.reason);
+    this.usage.set(vendorId, admission.usage);
+  }
+
+  async release(vendorId: string, chargeId: string) {
+    const current = this.usage.get(vendorId);
+    if (current) this.usage.set(vendorId, releaseCharge(current, chargeId));
+  }
 
   async save(charge: Charge) {
     this.charges.set(charge.id, { ...charge });
@@ -77,7 +120,9 @@ class MemoryStore implements ChargeStore {
 
   async markPaid(id: string, paidAt: number) {
     const charge = this.charges.get(id);
-    if (charge && charge.status !== 'paid') this.charges.set(id, { ...charge, status: 'paid', paidAt });
+    if (!charge || charge.status === 'paid') return;
+    this.charges.set(id, { ...charge, status: 'paid', paidAt });
+    await this.release(charge.vendorId, id);
   }
 
   async listSince(vendorId: string, since: number) {
@@ -95,6 +140,8 @@ class MemoryStore implements ChargeStore {
   }
 }
 
+const mode = sessionMode(Boolean(FIREBASE_SERVICE_ACCOUNT), import.meta.env.DEV);
+
 let store: ChargeStore | undefined;
 
 export async function getStore(): Promise<ChargeStore> {
@@ -102,10 +149,12 @@ export async function getStore(): Promise<ChargeStore> {
   if (FIREBASE_SERVICE_ACCOUNT) {
     const { db } = await import('./firebase/admin');
     store = new FirestoreStore(db);
-  } else {
+  } else if (mode === 'local') {
     store = new MemoryStore();
+  } else {
+    throw new Error('Falta FIREBASE_SERVICE_ACCOUNT fuera de desarrollo local');
   }
   return store;
 }
 
-export const usingMemoryStore = !FIREBASE_SERVICE_ACCOUNT;
+export const usingMemoryStore = mode === 'local';
