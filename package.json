@@ -10,7 +10,8 @@
     "preview": "astro preview --port 4400",
     "check": "astro check",
     "test": "node --test \"src/**/*.test.ts\"",
-    "test:integration": "firebase emulators:exec --only auth,firestore --config firebase.test.json --project demo-deuna \"node --test --test-concurrency=1 tests/server.integration.test.ts\""
+    "test:integration": "firebase emulators:exec --only auth,firestore --config firebase.test.json --project demo-deuna \"node --test --test-concurrency=1 tests/server.integration.test.ts\"",
+    "test:e2e": "firebase emulators:exec --only auth,firestore --config firebase.test.json --project demo-deuna \"playwright test\""
   },
   "dependencies": {
     "@astrojs/svelte": "^9.1.5",
@@ -26,6 +27,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@playwright/test": "1.63.0",
     "@types/qrcode": "^1.5.6",
     "typescript": "^6.0.3"
   },
