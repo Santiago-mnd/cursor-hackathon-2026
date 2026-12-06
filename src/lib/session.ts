@@ -67,7 +67,16 @@ export function endSession(cookies: AstroCookies) {
   cookies.delete(SESSION_COOKIE, { path: '/' });
 }
 
+const NEXT_BASE = 'https://deuna.invalid';
+
 export function safeNext(value: string | null): string {
-  if (!value || !value.startsWith('/') || value.startsWith('//')) return '/cobrar';
-  return value;
+  if (!value || !value.startsWith('/') || /[\\\u0000-\u001f]/.test(value)) return '/cobrar';
+  let target: URL;
+  try {
+    target = new URL(value, NEXT_BASE);
+  } catch {
+    return '/cobrar';
+  }
+  if (target.origin !== NEXT_BASE || target.pathname.startsWith('//')) return '/cobrar';
+  return `${target.pathname}${target.search}${target.hash}`;
 }
