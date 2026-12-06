@@ -19,6 +19,9 @@ Cómo se trabaja en este repo.
 - La llave de pey y la cuenta de servicio de Firebase solo existen en el servidor (`astro:env/server`).
 - El cliente nunca escribe cobros ni transacciones: lo hace el servidor con el Admin SDK. Las reglas están en `firestore.rules`.
 - No se guarda la CLABE completa: solo el `bankAccountId` de pey y los últimos 4 dígitos.
+- Quién cobra (6-dic-2026, rama `fix/security-2026-12-06`, sin desplegar): solo las cuentas de Google cuyo correo verificado está en `ALLOWED_VENDOR_EMAILS`. Se revisa al abrir sesión y en cada petición, así que una cookie vigente de una cuenta que no está en la lista deja de servir. Si la variable falta o está vacía, nadie entra; la única excepción es `pnpm dev` con `PEY_MOCK=true`. La lógica vive en `src/lib/access.ts`.
+- Límite por vendedor en el servidor (`src/lib/limits.ts`): 30 cobros por hora y 5 en espera a la vez. Se cuenta en `vendorLimits/{uid}` dentro de una transacción, antes de llamar a pey; un intento que falla sigue contando para la hora, y un cobro pagado o vencido libera su lugar. Pasado el límite, `POST /api/charges` responde 429.
+- Sin `FIREBASE_SERVICE_ACCOUNT`, el modo local (usuario `local` y cobros en memoria) solo existe en `pnpm dev`. En un build de producción las páginas protegidas y `/api/charges` responden 503.
 
 ## Variables
 Ver `.env.example`. Los secretos van en `.env` (ignorado) y en las variables de entorno de Vercel.
@@ -26,6 +29,7 @@ Ver `.env.example`. Los secretos van en `.env` (ignorado) y en las variables de 
 - `PEY_MOCK=true`: modo de prueba con «Simular pago». Sin llave y sin `PEY_MOCK`, crear un cobro responde 503.
 - `PEY_CHARGE_CAP`: tope de lo que se manda a pey. En producción vale `0.01` mientras dure la demo, porque la llave va ligada a la CLABE de prueba de pey y lo que se paga ahí no se devuelve. Con tope, Cobrar muestra la ventana «Cobros de prueba» y la línea «Cobro real de esta venta».
 - Si cambia el texto de la ventana «Cobros de prueba», se sube la versión de `NOTICE_KEY` en `ChargeFlow.svelte` (hoy `deuna.demo-notice.v2`) para que la vea de nuevo quien ya la cerró.
+- `ALLOWED_VENDOR_EMAILS`: correos de las cuentas de Google que pueden cobrar, separados por comas. Sin ella, producción rechaza a todos.
 - `PEY_BANK_ACCOUNT_ID` es opcional: la llave ya va ligada a una cuenta CoDi.
 - Para cargar secretos, el owner corre un script con entrada oculta en otro pane: `~/personal/handoffs/2026-11-14-deuna-pey/save-pey-secrets.ts` (llave) y `save-webhook-secret.ts` (secreto del webhook). Nunca se pegan en el chat.
 
@@ -39,6 +43,7 @@ Ver `.env.example`. Los secretos van en `.env` (ignorado) y en las variables de 
 ## Comandos
 - `pnpm dev`: servidor local en el puerto 4400. Astro 7 lo deja en segundo plano: se revisa con `pnpm exec astro dev status` y se apaga con `pnpm exec astro dev stop` al terminar.
 - `pnpm build` y `pnpm check`.
+- `pnpm test`: pruebas unitarias de `src/lib` (`node --test`). `timeout 500 pnpm test:integration`: levanta los emuladores de Auth (9099) y Firestore (8780) con `firebase.test.json`, arranca `astro dev` en el 4411 con una cuenta de servicio de mentira y prueba sesión, lista de cuentas y límites contra el servidor real; apaga todo al terminar.
 - `firebase deploy --only firestore:rules`: publica las reglas.
 
 ## Despliegue
