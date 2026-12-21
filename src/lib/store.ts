@@ -3,6 +3,8 @@ import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { sessionMode } from './access';
 import type { Charge } from './charge';
 import { ChargeLimitError, admitCharge, normalizeUsage, releaseCharge, type VendorUsage } from './limits';
+import type { PeyEvent } from './webhook';
+import { toStoredEvent } from './webhook-event';
 
 export interface ChargeStore {
   reserve(vendorId: string, chargeId: string, now: number, expiresAt: number): Promise<void>;
@@ -13,7 +15,7 @@ export interface ChargeStore {
   markPaid(id: string, paidAt: number): Promise<void>;
   listSince(vendorId: string, since: number): Promise<Charge[]>;
   hasEvent(eventId: string): Promise<boolean>;
-  recordEvent(eventId: string, event: unknown): Promise<void>;
+  recordEvent(eventId: string, event: PeyEvent): Promise<void>;
 }
 
 class FirestoreStore implements ChargeStore {
@@ -85,8 +87,8 @@ class FirestoreStore implements ChargeStore {
     return snap.exists;
   }
 
-  async recordEvent(eventId: string, event: unknown) {
-    await this.db.collection('webhookEvents').doc(eventId).set({ event, receivedAt: Date.now() });
+  async recordEvent(eventId: string, event: PeyEvent) {
+    await this.db.collection('webhookEvents').doc(eventId).set({ event: toStoredEvent(event), receivedAt: Date.now() });
   }
 }
 
