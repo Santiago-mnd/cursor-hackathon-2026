@@ -81,7 +81,7 @@ Para cobrar, DeUna integra [CoDi](https://expansion.mx/economia/2023/07/18/codi-
 - **Aplicación:** Astro 7 en modo servidor con adaptador de Vercel, islas de Svelte 5, Tailwind v4, TypeScript estricto y pnpm. Usa Familjen Grotesk y DM Mono.
 - **Infraestructura:** Firebase Auth con inicio de sesión de Google, Firestore en el plan Spark y despliegue en Vercel con HTTPS en `deuna.cattion.com`.
 - **Integración:** el servidor llama a `POST /codi/qr` o `POST /codi/pn` de la [API de pey](https://docs.pey.mx). El webhook en `/api/webhooks/pey` verifica la firma con Standard Webhooks y responde `401` si no es válida.
-- **Seguridad:** la llave de pey y la cuenta de servicio de Firebase permanecen en el servidor. El navegador no escribe cobros ni transacciones: lo hace el servidor mediante Admin SDK, con reglas en `firestore.rules`. Se conserva `bankAccountId` y los últimos cuatro dígitos, sin guardar la CLABE completa.
+- **Seguridad:** la llave de pey y la cuenta de servicio de Firebase permanecen en el servidor. El navegador no escribe cobros ni transacciones: lo hace el servidor mediante Admin SDK, con reglas en `firestore.rules`. En los cobros enviados al celular solo se guardan los últimos cuatro dígitos del número.
 - **Estados:** rosa mexicano `#e4007c` para la marca y la acción principal; verde para Pagado, ámbar para Esperando, gris para Vencido y rojo para Falló. Cada estado incluye ícono y palabra además del color.
 
 ## Arranque
