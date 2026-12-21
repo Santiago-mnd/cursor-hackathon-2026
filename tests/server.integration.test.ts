@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
+import { Webhook } from 'standardwebhooks';
 
 const PROJECT = 'demo-deuna';
 const PORT = 4411;
@@ -12,6 +13,7 @@ const COOKIE = 'deuna_session';
 const LISTED = 'ana@example.test';
 const PER_HOUR = 30;
 const MAX_WAITING = 5;
+const WEBHOOK_SECRET = `whsec_${randomBytes(32).toString('base64')}`;
 
 if (!AUTH_HOST || !FIRESTORE_HOST) throw new Error('Estas pruebas solo corren contra los emuladores (pnpm test:integration).');
 
@@ -137,6 +139,42 @@ function page(path: string, cookie = ''): Promise<Response> {
 
 function simulatePaid(cookie: string, id: string): Promise<Response> {
   return fetch(`${ORIGIN}/api/charges/${id}/simulate-paid`, { method: 'POST', headers: cookie ? { Cookie: cookie } : {} });
+}
+
+function sendNotice(eventId: string, event: Record<string, unknown>): Promise<Response> {
+  const payload = JSON.stringify(event);
+  const sentAt = new Date();
+  return fetch(`${ORIGIN}/api/webhooks/pey`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'webhook-id': eventId,
+      'webhook-timestamp': String(Math.floor(sentAt.getTime() / 1000)),
+      'webhook-signature': new Webhook(WEBHOOK_SECRET).sign(eventId, sentAt, payload),
+    },
+    body: payload,
+  });
+}
+
+async function storedNotice(eventId: string): Promise<{ updateTime: string; fields: Record<string, unknown> }> {
+  const response = await fetch(`http://${FIRESTORE_HOST}/v1/projects/${PROJECT}/databases/(default)/documents/webhookEvents/${eventId}`, {
+    headers: { Authorization: 'Bearer owner' },
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()) as { updateTime: string; fields: Record<string, unknown> };
+}
+
+function paymentNotice(peyRef: string): Record<string, unknown> {
+  return {
+    type: 'codi.qr.payment_received',
+    codiQrId: peyRef,
+    transactionId: '01TESTTRANSACTION000000000',
+    datePaid: 1790000000,
+    amount: 25,
+    concept: 'Tacos',
+    payerName: 'Persona Inventada',
+    metadata: { clabe: '000000000000000000', bankCode: 99999, externalMetadata: { note: 'dato inventado' } },
+  };
 }
 
 describe('con lista de cuentas y cobros simulados', () => {
@@ -276,5 +314,54 @@ describe('modo local: en desarrollo y sin cuenta de servicio', () => {
     assert.equal((await createCharge('')).status, 429);
     assert.equal((await simulatePaid('', ids[0]!)).status, 200);
     assert.equal((await createCharge('')).status, 201);
+  });
+});
+
+describe('avisos de pago firmados', () => {
+  before(async () => {
+    await clearData();
+    await startServer({
+      PEY_MOCK: 'true',
+      PEY_API_KEY: '',
+      PEY_CHARGE_CAP: '',
+      PEY_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      FIREBASE_SERVICE_ACCOUNT: FAKE_SERVICE_ACCOUNT,
+      ALLOWED_VENDOR_EMAILS: LISTED,
+    });
+  });
+  after(stopServer);
+
+  it('marca el cobro como pagado y del aviso solo guarda los campos de la lista', async () => {
+    const { cookie } = await openSession(await googleIdToken(LISTED));
+    const charge = (await (await createCharge(cookie)).json()) as { id: string; peyRef: string };
+    const response = await sendNotice('msg_lista', paymentNotice(charge.peyRef));
+    assert.equal(response.status, 200);
+    const current = await fetch(`${ORIGIN}/api/charges/${charge.id}`, { headers: { Cookie: cookie } });
+    assert.equal(((await current.json()) as { status: string }).status, 'paid');
+
+    const { fields } = await storedNotice('msg_lista');
+    assert.doesNotMatch(JSON.stringify(fields), /\d{18}/);
+    assert.deepEqual(Object.keys(fields).sort(), ['event', 'receivedAt']);
+    assert.deepEqual(fields['event'], {
+      mapValue: {
+        fields: {
+          type: { stringValue: 'codi.qr.payment_received' },
+          codiQrId: { stringValue: charge.peyRef },
+          transactionId: { stringValue: '01TESTTRANSACTION000000000' },
+          datePaid: { integerValue: '1790000000' },
+        },
+      },
+    });
+  });
+
+  it('un aviso repetido se reconoce y no se vuelve a guardar', async () => {
+    const first = await sendNotice('msg_repetido', paymentNotice('SINCOBRO'));
+    assert.equal(await first.text(), 'ok');
+    const saved = await storedNotice('msg_repetido');
+
+    const second = await sendNotice('msg_repetido', paymentNotice('SINCOBRO'));
+    assert.equal(second.status, 200);
+    assert.equal(await second.text(), 'duplicado');
+    assert.equal((await storedNotice('msg_repetido')).updateTime, saved.updateTime);
   });
 });
