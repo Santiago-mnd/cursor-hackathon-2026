@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import VisitCounter from '../components/VisitCounter.astro';
 import Wordmark from '../components/Wordmark.astro';
 
 const signedIn = Boolean(Astro.locals.user);
@@ -226,4 +227,5 @@ const receipts = [
       </p>
     </div>
   </footer>
+  <VisitCounter />
 </BaseLayout>
