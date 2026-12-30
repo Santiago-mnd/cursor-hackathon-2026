@@ -54,6 +54,11 @@ Ver `.env.example`. Los secretos van en `.env` (ignorado) y en las variables de 
 - El login se prueba en producción, no solo en el VPS: el runtime de Vercel no permite `require()` de módulos ESM.
 - No se quita el override `jwks-rsa: ^3.2.2` de `pnpm-workspace.yaml`. jwks-rsa 4 carga jose 6 (solo ESM) y en Vercel rompe el login con `ERR_REQUIRE_ESM`. Node va fijo en 24.x, igual que el VPS.
 
+## Contador de visitas
+- Cloudflare Web Analytics, gratis y sin cookies: `src/lib/visit-counter.ts` y `src/components/VisitCounter.astro`. Solo va en la portada y solo se prende en `deuna.cattion.com`; las pantallas de cobro y de cuenta no cargan código de terceros. Usa el código manual de `cattion.com`; las cifras se ven en Cloudflare, en Web Analytics.
+- Publicado el 29-dic-2026 desde `release/2026-12-29-visit-counter`, que es lo que ya estaba en línea (`f5c1905`) más el contador: `https://deuna-afq4wtx31-santiagomnds-projects.vercel.app`. Para regresar: `vercel rollback https://deuna-nzdidrkxx-santiagomnds-projects.vercel.app --scope santiagomnds-projects`.
+- **`main` todavía no se publica.** Desde el 6-dic-2026 exige `ALLOWED_VENDOR_EMAILS`, que no existe en las variables de producción de Vercel; publicarlo sin ella deja el cobro cerrado para todas las cuentas. Primero se agrega la variable (la decide el owner) y luego se publica.
+
 ## Decisiones del owner
 - 14-nov-2026: ningún texto público nombra a Mercado Pago; se dice «una app de cobro popular».
 - 14-nov-2026: la licencia es solo AGPL-3.0, sin MIT.

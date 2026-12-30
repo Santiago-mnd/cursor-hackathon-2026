@@ -1,0 +1,15 @@
+---
+import { VISIT_COUNTER } from '../lib/visit-counter';
+
+const { host, script: src, token } = VISIT_COUNTER;
+---
+
+<script is:inline define:vars={{ host, src, beacon: JSON.stringify({ token }) }}>
+  if (location.host === host) {
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.src = src;
+    script.dataset.cfBeacon = beacon;
+    document.head.append(script);
+  }
+</script>
